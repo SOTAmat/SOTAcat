@@ -250,12 +250,21 @@ function updatePrivilegeDisplay() {
     // Update VFO container warning states
     vfoDisplay.classList.remove("warning-mode", "warning-privilege");
 
+    // License class "Not set": no band-plan badges, warnings or limits (see txPermittedByBandPlan)
+    if (badgesContainer) badgesContainer.classList.toggle("hidden", !userLicense);
+    if (!userLicense) {
+        updateButtonPrivileges();
+        updateBandRangeDisplay();
+        if (warningEl) warningEl.textContent = "";
+        return;
+    }
+
     if (!status.inBand) {
         vfoDisplay.classList.add("warning-privilege");
     } else if (!status.modeAllowed) {
         vfoDisplay.classList.add("warning-mode");
-    } else if (!userLicense || !status.userCanTransmit) {
-        // Warn if unlicensed or outside user's privileges
+    } else if (!status.userCanTransmit) {
+        // Warn if outside the user's privileges
         vfoDisplay.classList.add("warning-privilege");
     }
 
@@ -267,10 +276,7 @@ function updatePrivilegeDisplay() {
 
     // Update warning message
     if (warningEl) {
-        if (!userLicense && status.inBand && status.modeAllowed) {
-            // Unlicensed user in a valid band/mode
-            warningEl.textContent = "Unlicensed";
-        } else if (status.warning) {
+        if (status.warning) {
             warningEl.textContent = status.warning;
         } else if (status.edgeWarning) {
             warningEl.textContent = status.edgeWarning;
@@ -402,7 +408,8 @@ function updateBandRangeDisplay() {
     // Visible classes are returned in ascending privilege order
     // (e.g. ["T","G","E"]). For top-to-bottom rendering with the most-
     // restrictive class on top, reverse to ["E","G","T"].
-    const rowsTopToBottom = [...getVisibleLicenseClasses()].reverse();
+    // License class "Not set": no privilege rows, only the spots row and the tick
+    const rowsTopToBottom = userLicense ? [...getVisibleLicenseClasses()].reverse() : [];
 
     const frag = document.createDocumentFragment();
 
@@ -505,7 +512,7 @@ function updateBandRangeDisplay() {
         tick.className = "vfo-band-range-tick";
         tick.style.left = `${pct(frequencyHz)}%`;
         const status = checkPrivileges(frequencyHz, mode, userLicense);
-        if ((userLicense && !status.userCanTransmit) || !status.modeAllowed) {
+        if (userLicense && (!status.userCanTransmit || !status.modeAllowed)) {
             tick.classList.add("out-of-priv");
         }
         overlay.appendChild(tick);
@@ -732,6 +739,15 @@ function setupBandRangeDrag() {
     });
 }
 
+// Band-plan gate for the transmit-related buttons. The privilege table is the US band plan (FCC Part 97),
+// so it applies only when a US license class is set. License class "Not set" ("") means no band-plan
+// warnings or limits at all, e.g. for operators under another country's band plan (CEPT and others).
+// With a class set: in band and within that class's privileges.
+function txPermittedByBandPlan(status, userLicense) {
+    if (!userLicense) return true;
+    return !!(status && status.inBand && status.userCanTransmit);
+}
+
 // Update mode and msg button disabled states based on band privileges
 function updateButtonPrivileges() {
     const frequencyHz = AppState.vfoFrequencyHz || DEFAULT_FREQUENCY_HZ;
@@ -743,16 +759,9 @@ function updateButtonPrivileges() {
     const phoneStatus = checkPrivileges(frequencyHz, "USB", userLicense);
     const dataStatus = checkPrivileges(frequencyHz, "DATA", userLicense);
 
-    // No license configured → enforce band plan only (modeAllowed)
-    // License configured → enforce full privilege check (userCanTransmit)
-    function isPermitted(status) {
-        if (!status.inBand) return false;
-        return userLicense ? status.userCanTransmit : status.modeAllowed;
-    }
-
-    const cwOk = isPermitted(cwStatus);
-    const phoneOk = isPermitted(phoneStatus);
-    const dataOk = isPermitted(dataStatus);
+    const cwOk = txPermittedByBandPlan(cwStatus, userLicense);
+    const phoneOk = txPermittedByBandPlan(phoneStatus, userLicense);
+    const dataOk = txPermittedByBandPlan(dataStatus, userLicense);
 
     // Mode buttons
     const ids = { "btn-cw": cwOk, "btn-ssb": phoneOk, "btn-am": phoneOk, "btn-fm": phoneOk, "btn-data": dataOk };

@@ -9,6 +9,7 @@
  *   - QRT SMS URI construction (buildQrtSmsUri)
  * - CW macro template expansion (expandCwMacroTemplate)
  * - Keyer family selection (getKeyerFamily)
+ * - Band-plan gate (txPermittedByBandPlan): license "Not set" = no limits
  * - Band-range graph helper (getVisibleLicenseClasses) — visible classes
  *   determine which rows the VFO band-range stack renders
  *
@@ -570,6 +571,47 @@ describe('getKeyerFamily', () => {
         assertEqual(getKeyerFamily("UNKNOWN"), null, "UNKNOWN");
     });
 });
+
+// ============================================================================
+// Band-plan gate (txPermittedByBandPlan) — extracted from the REAL run.js so the
+// test can't drift from the shipped code. License class "Not set" ("") means no
+// band-plan limits (the table is the US plan); with a class set, in band and
+// within that class's privileges.
+// ============================================================================
+
+{
+    const fsx = require("fs");
+    const pathx = require("path");
+    const vmx = require("vm");
+    const runJs = fsx.readFileSync(pathx.join(__dirname, "../../src/web/run.js"), "utf8");
+    const m = runJs.match(/function txPermittedByBandPlan\([\s\S]*?\n\}/);
+    if (!m) {
+        console.error("Could not extract txPermittedByBandPlan from run.js");
+        process.exit(1);
+    }
+    const sandbox = {};
+    vmx.createContext(sandbox);
+    vmx.runInContext(m[0], sandbox);
+    const permitted = (status, license) => sandbox.txPermittedByBandPlan(status, license);
+
+    const outOfBand = { inBand: false, modeAllowed: false, userCanTransmit: false };
+    const wrongMode = { inBand: true, modeAllowed: false, userCanTransmit: false };
+    const noPriv = { inBand: true, modeAllowed: true, userCanTransmit: false };
+    const ok = { inBand: true, modeAllowed: true, userCanTransmit: true };
+
+    describe("txPermittedByBandPlan", () => {
+        it('license "Not set": everything allowed, even outside the US band plan', () => {
+            for (const st of [outOfBand, wrongMode, noPriv, ok]) assertTrue(permitted(st, ""));
+            assertTrue(permitted(outOfBand, null));
+        });
+        it("US class set: only in band and within its privileges", () => {
+            assertTrue(!permitted(outOfBand, "E"));
+            assertTrue(!permitted(wrongMode, "E"));
+            assertTrue(!permitted(noPriv, "T"));
+            assertTrue(permitted(ok, "G"));
+        });
+    });
+}
 
 // ============================================================================
 // Summary

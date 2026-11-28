@@ -502,8 +502,9 @@ function updateMyCallButton() {
 
     if (modeCategory === "PHONE") {
         // Phone mode: acts as Toggle TX; only disable if privileges don't allow
-        if (vfoFreq) {
-            const userLicense = getUserLicenseClass();
+        const userLicense = getUserLicenseClass();
+        if (vfoFreq && userLicense) {
+            // License class "Not set": no band-plan limits
             const status = checkPrivileges(vfoFreq, vfoMode, userLicense);
             if (!status.inBand) {
                 shouldDisable = true;
@@ -511,7 +512,7 @@ function updateMyCallButton() {
             } else if (!status.modeAllowed) {
                 shouldDisable = true;
                 title = "Mode not allowed here";
-            } else if (userLicense && !status.userCanTransmit) {
+            } else if (!status.userCanTransmit) {
                 shouldDisable = true;
                 title = "Outside your privileges";
             }
@@ -526,8 +527,9 @@ function updateMyCallButton() {
         title = "Not available in DATA mode";
     } else {
         // CW mode: sends callsign; disable only if no privilege
-        if (vfoFreq) {
-            const userLicense = getUserLicenseClass();
+        const userLicense = getUserLicenseClass();
+        if (vfoFreq && userLicense) {
+            // License class "Not set": no band-plan limits
             const status = checkPrivileges(vfoFreq, vfoMode, userLicense);
             if (!status.inBand) {
                 shouldDisable = true;
@@ -535,7 +537,7 @@ function updateMyCallButton() {
             } else if (!status.modeAllowed) {
                 shouldDisable = true;
                 title = "Mode not allowed here";
-            } else if (userLicense && !status.userCanTransmit) {
+            } else if (!status.userCanTransmit) {
                 shouldDisable = true;
                 title = "Outside your privileges";
             }

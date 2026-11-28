@@ -43,7 +43,7 @@ Pure JS tests for extracted web-UI logic. Each `test/unit/test_*.js` file runs s
 | `test_chase_tab_reentry.js` | Chase tab re-entry: subscribe/unsubscribe paired across attach/leave cycles (no subscriber leak); `onChaseSpotsChanged` rebuilds the table |
 | `test_qrx.js` | QRX-page helpers: distance formatting, reference auto-formatting |
 | `test_radio_capabilities.js` | `RADIO_CAPABILITIES` per-radio table; `getRadioBands` / `getRadioModes` / `radioCanTransmit` |
-| `test_run.js` | RUN helpers: SOTAmat SMS construction, CW macro expansion, `getKeyerFamily` (CW vs DATA vs forced-CW), `getVisibleLicenseClasses` |
+| `test_run.js` | RUN helpers: SOTAmat SMS construction, CW macro expansion, `getKeyerFamily` (CW vs DATA vs forced-CW), `getVisibleLicenseClasses`, `txPermittedByBandPlan` (license "Not set" = no band-plan limits) |
 | `test_run_spot_ticks.js` | `buildSpotTickData` — band filter, position %, mode category; tap-to-tune dispatch; defer-rebuild-during-drag; unsubscribe on tab exit |
 | `test_spots.js` | `spots.js` module: cache, refresh + force, rate-limit, concurrent dedup, subscribe/unsubscribe (incl. self-unsubscribe during notify), auto-refresh state machine |
 | `test_tune.js` | `tuneRadioHz`: SSB sideband by frequency boundary, CW preservation |
