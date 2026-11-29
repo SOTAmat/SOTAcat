@@ -127,6 +127,9 @@ const {
     checkPrivileges,
     getLicenseClassStatus,
     getUserLicenseClass,
+    txPermitted,
+    privilegeWarning,
+    currentTxPermitted,
     getBandFromFrequency,
     BAND_PLAN,
 } = sandbox;
@@ -974,6 +977,73 @@ describe('User License from AppState', () => {
     it('returns stored license class', () => {
         mockAppState.licenseClass = 'G';
         assertEqual(getUserLicenseClass(), 'G');
+    });
+});
+
+describe('txPermitted', () => {
+    const ok = checkPrivileges(14285000, 'USB', 'G');
+    const wrongMode = checkPrivileges(7002000, 'LSB', 'G');
+    const outOfBand = checkPrivileges(1000000, 'USB', 'E');
+
+    it('Unlocked permits everything', () => {
+        for (const s of [ok, wrongMode, outOfBand]) assertTrue(txPermitted(s, 'X'));
+    });
+
+    it('SWL permits nothing', () => {
+        for (const s of [ok, wrongMode, outOfBand]) assertFalse(txPermitted(s, null));
+        assertFalse(txPermitted(ok, ''));
+    });
+
+    it('class set: in band and within privileges only', () => {
+        assertTrue(txPermitted(ok, 'G'));
+        assertFalse(txPermitted(wrongMode, 'G'));
+        assertFalse(txPermitted(outOfBand, 'E'));
+        assertFalse(txPermitted(checkPrivileges(14285000, 'USB', 'T'), 'T'));
+    });
+
+    it('unknown stored value has no privileges', () => {
+        assertFalse(txPermitted(checkPrivileges(14285000, 'USB', 'Q'), 'Q'));
+    });
+});
+
+describe('privilegeWarning', () => {
+    it('Unlocked never warns', () => {
+        assertEqual(privilegeWarning(checkPrivileges(1000000, 'USB', 'X'), 'X'), '');
+        assertEqual(privilegeWarning(checkPrivileges(7002000, 'LSB', 'X'), 'X'), '');
+    });
+
+    it('SWL: band-plan warning wins, else receive only', () => {
+        assertEqual(privilegeWarning(checkPrivileges(14285000, 'USB', null), null), 'SWL: receive only');
+        assertEqual(privilegeWarning(checkPrivileges(7002000, 'LSB', null), null), 'Phone not allowed here');
+        assertEqual(privilegeWarning(checkPrivileges(1000000, 'USB', null), null), 'Out of band');
+    });
+
+    it('class set: same text checkPrivileges reports', () => {
+        assertEqual(privilegeWarning(checkPrivileges(14285000, 'USB', 'G'), 'G'), '');
+        assertEqual(privilegeWarning(checkPrivileges(14285000, 'USB', 'T'), 'T'), 'Outside your privileges');
+    });
+});
+
+describe('currentTxPermitted', () => {
+    const set = (lic, hz, mode) =>
+        Object.assign(mockAppState, { licenseClass: lic, vfoFrequencyHz: hz, vfoMode: mode });
+
+    it('SWL false, Unlocked true, even with no frequency', () => {
+        set('', null, null);
+        assertFalse(currentTxPermitted());
+        set('X', null, null);
+        assertTrue(currentTxPermitted());
+        set('X', 1000000, 'USB');
+        assertTrue(currentTxPermitted());
+    });
+
+    it('class set follows the VFO', () => {
+        set('G', 14285000, 'USB');
+        assertTrue(currentTxPermitted());
+        set('G', 7002000, 'LSB');
+        assertFalse(currentTxPermitted());
+        set('G', null, null);
+        assertTrue(currentTxPermitted());
     });
 });
 

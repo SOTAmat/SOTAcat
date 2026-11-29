@@ -420,3 +420,42 @@ function getLicenseClassStatus(frequencyHz, radioMode) {
 function getUserLicenseClass() {
     return AppState.licenseClass || null;
 }
+
+const LICENSE_UNLOCKED = "X"; // stored license value: no band-plan checks
+
+/**
+ * Whether the web UI may key the radio.
+ * @param {object} status - result of checkPrivileges()
+ * @param {string|null} license - getUserLicenseClass(); null is SWL (receive only)
+ * @returns {boolean}
+ */
+function txPermitted(status, license) {
+    if (license === LICENSE_UNLOCKED) return true;
+    if (!license) return false;
+    return status.inBand && status.userCanTransmit;
+}
+
+/**
+ * Text shown beside the VFO and on blocked transmit controls.
+ * @param {object} status - result of checkPrivileges()
+ * @param {string|null} license - getUserLicenseClass()
+ * @returns {string} "" when there is nothing to warn about
+ */
+function privilegeWarning(status, license) {
+    if (license === LICENSE_UNLOCKED) return "";
+    if (!license) return status.warning || "SWL: receive only";
+    return status.warning || status.edgeWarning || "";
+}
+
+/**
+ * txPermitted() for the radio's current VFO and the user's license.
+ * With a class set and no frequency known yet there is nothing to check, so true.
+ * @returns {boolean}
+ */
+function currentTxPermitted() {
+    const license = getUserLicenseClass();
+    if (license === LICENSE_UNLOCKED) return true;
+    if (!license) return false;
+    if (!AppState.vfoFrequencyHz) return true;
+    return txPermitted(checkPrivileges(AppState.vfoFrequencyHz, AppState.vfoMode, license), license);
+}
