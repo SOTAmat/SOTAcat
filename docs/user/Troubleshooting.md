@@ -50,6 +50,7 @@ Some features require configuration:
 - Tune targets disabled? → Configure in Settings
 - Band/mode buttons grayed? → Radio may be in menu or transmitting
 - License badges wrong? → Set license class in Settings
+- Transmit buttons grayed and the VFO says `SWL: receive only`? → No license class is set. Choose your class, or Unlocked if you operate under a non-US band plan, in Settings
 
 ## CHASE Missing Spots
 

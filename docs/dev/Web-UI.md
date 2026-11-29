@@ -174,6 +174,25 @@ status codes) are specified in [`openapi-v1.yaml`](openapi-v1.yaml); see
 - Responsive layout via CSS
 - Compact mode option for denser display
 
+### License Rule
+The stored license is `""` (SWL, receive only), a US class letter
+(`N T G A E`), or `X` (Unlocked, no band-plan checks). Whether transmit is
+permitted is decided only in `bandprivileges.js`:
+
+- `txPermitted(status, license)`: Unlocked true, SWL false, otherwise in
+  band and within the class's privileges.
+- `currentTxPermitted()`: the same rule for the current VFO. Every control
+  that keys the radio is disabled when it is false: Msg, Toggle TX, CW
+  macros, free-text Key and Tune ATU on RUN, MyCall on CHASE. Toggle TX
+  (and MyCall in phone mode) stays enabled while `AppState.isXmitActive`,
+  so a transmission can be stopped.
+- `privilegeWarning(status, license)`: the VFO warning text and the MyCall
+  tooltip.
+
+`run.js` adds two rules of its own: SWL disables the spotting buttons
+(SOTAmāt, SMS), and mode buttons are restricted only when a US class is set. The Ham2K buttons never depend on
+the license. The firmware stores the value and enforces nothing.
+
 ### VFO Band-Range Stack
 The graphic above the frequency display in `run.html` (`#vfo-band-range`)
 is rendered by `updateBandRangeDisplay()` in `run.js`, called from

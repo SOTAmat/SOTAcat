@@ -1150,7 +1150,7 @@ paths:
       summary: Stored license class
       responses:
         "200":
-          description: License class letter, empty when unlicensed or unset.
+          description: Stored license setting. Empty is SWL (receive only), `X` is Unlocked, otherwise a US class letter.
           content:
             application/json:
               schema:
@@ -1627,8 +1627,11 @@ components:
       properties:
         license:
           type: string
-          description: US license class letter, or empty when unlicensed.
-          enum: ["", N, T, G, A, E]
+          description: >-
+            Empty for SWL (the web UI is receive only), a US license class
+            letter, or `X` for Unlocked (the web UI applies no band-plan
+            checks). The firmware stores the value and does not enforce it.
+          enum: ["", N, T, G, A, E, X]
       additionalProperties: false
       examples:
         - license: G

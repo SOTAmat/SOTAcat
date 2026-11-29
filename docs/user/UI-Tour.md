@@ -58,11 +58,16 @@ Control your radio during activation.
   - **Band-range graph** at the top is a stack of thin horizontal rows, one per visible license class (top = Extra, bottom = Technician; Novice/Advanced rows appear only when your configured license is one of those legacy classes). Each row's filled segments show where that class has FCC privileges across the current band; empty stretches mean the class has no access there.
     - **Coloring is operator-centric.** A **solid** segment is colored by your current radio mode (blue = CW, yellow = DATA, green = PHONE) and means you can operate there in that mode. A **striped** segment means your current mode is forbidden but the segment is open to one or more other modes; the stripes show which modes would let you operate there if you switched.
     - **Colors rotate when you change modes.** Switch from SSB to CW and the SSB-permitted greens become CW-permitted blues; areas that allowed only DATA+CW go from striped blue+yellow to solid blue.
-    - **VFO tick.** A single white tick spans the whole stack at the dial frequency, with a faint band around it showing the mode's occupied bandwidth. The tick turns red when you can't legally transmit in your current mode.
+    - **VFO tick.** A single white tick spans the whole stack at the dial frequency, with a faint band around it showing the mode's occupied bandwidth. The tick turns red when the app will not let you transmit there: always in SWL, outside your privileges with a US class set, never when Unlocked.
     - **Hover** a segment to see the class, exact frequency range, and full FCC mode list.
     - **Retune from the chart.** On desktop, click anywhere to jump the dial there, or drag the VFO tick to retune live. On touch, tap to jump (no live drag; the rows are too small for finger drags and would fight page scrolling).
     - **Snap steps.** Either way the dial snaps to a sensible step for your current mode (100 Hz on CW, 500 Hz on DATA, 1 kHz on SSB/AM, 5 kHz on FM) and stays clamped to the current band's edges.
   - License-class badges on the left light up to show who is permitted to operate at the current frequency/mode.
+  - **Your license setting decides what can transmit.** The band plan in the app is the US (FCC) plan.
+    - **SWL (receive only)**, the default: Msg, Toggle TX, the CW macro buttons, the free-text Key button, Tune ATU, SOTAmāt and both SMS buttons are disabled. The VFO shows `SWL: receive only`, or the band-plan warning for the current frequency. Tuning, mode buttons, volume and Tell Ham2K all work.
+    - **A US class**: Msg, Toggle TX, the CW macro buttons, the free-text Key button and Tune ATU are disabled wherever that class may not transmit in the current mode, and the VFO says why. The spotting buttons are not affected. Toggle TX stays usable to stop a transmission that is already under way.
+    - **Unlocked (no band-plan checks)**: nothing is disabled and nothing warns. The chart still draws the US rows for reference. Use this when you operate under another country's rules.
+    - This applies to the buttons in this web UI only. Other apps that control the radio through SOTAcat are not restricted by it.
   - Mode indicator on the right.
 - Band buttons (40m, 20m, 17m, 15m, 12m, 10m)
 - Mode buttons (CW, SSB, DATA, AM, FM)
@@ -93,7 +98,7 @@ Control your radio during activation.
 
 One-time setup and preferences.
 
-- Callsign and license class
+- Callsign and license class: SWL (receive only), a US class, or Unlocked (no band-plan checks). See the RUN section for what each allows.
 - WiFi networks (home, phone hotspot, AP mode)
 
 <img src="../images/settings-wifi.png" alt="WiFi settings" width="300">

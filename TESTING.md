@@ -37,7 +37,7 @@ Pure JS tests for extracted web-UI logic. Each `test/unit/test_*.js` file runs s
 | File | Scope |
 |---|---|
 | `test_band_range_drag.js` | Drag-to-tune math: pixel → Hz, snap step per mode, clamp to band edges |
-| `test_bandprivileges.js` | FCC privilege tables (HF + VHF/UHF), mode categories, bandwidth/edge logic, 97.305(c) phone/data segregation |
+| `test_bandprivileges.js` | FCC privilege tables (HF + VHF/UHF), mode categories, bandwidth/edge logic, 97.305(c) phone/data segregation; the license rule (`txPermitted`, `privilegeWarning`, `currentTxPermitted`) for SWL, US class and Unlocked |
 | `test_battery_charging.js` | Battery charging icon selection from API state |
 | `test_chase_resume.js` | Chase/Scan resume from last row (#102): startScan picks `clickedTunedRow` first; advanceScan increments before tune; empty-row stop |
 | `test_chase_tab_reentry.js` | Chase tab re-entry: subscribe/unsubscribe paired across attach/leave cycles (no subscriber leak); `onChaseSpotsChanged` rebuilds the table |
