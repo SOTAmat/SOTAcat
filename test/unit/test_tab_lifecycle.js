@@ -183,6 +183,7 @@ if (spotBtnMatch) {
         const mk = (id) => (btns[id] = { disabled: undefined });
         const sandbox = {
             AppState: { vfoFrequencyHz: freq },
+            getUserLicenseClass: () => null, // SWL: Ham2K still follows the frequency alone
             getLocationBasedReference: () => '',
             isValidSpotReference: () => false,
             Log: { debug: () => () => {} },

@@ -250,13 +250,10 @@ function updatePrivilegeDisplay() {
     // Update VFO container warning states
     vfoDisplay.classList.remove("warning-mode", "warning-privilege");
 
-    if (!status.inBand) {
-        vfoDisplay.classList.add("warning-privilege");
-    } else if (!status.modeAllowed) {
-        vfoDisplay.classList.add("warning-mode");
-    } else if (!userLicense || !status.userCanTransmit) {
-        // Warn if unlicensed or outside user's privileges
-        vfoDisplay.classList.add("warning-privilege");
+    if (!txPermitted(status, userLicense)) {
+        // SWL, out of band, or outside the class's privileges; a wrong mode gets its own colour
+        const wrongModeOnly = status.inBand && !status.modeAllowed;
+        vfoDisplay.classList.add(wrongModeOnly ? "warning-mode" : "warning-privilege");
     }
 
     // Update button disabled states based on privilege
@@ -266,18 +263,7 @@ function updatePrivilegeDisplay() {
     updateBandRangeDisplay();
 
     // Update warning message
-    if (warningEl) {
-        if (!userLicense && status.inBand && status.modeAllowed) {
-            // Unlicensed user in a valid band/mode
-            warningEl.textContent = "Unlicensed";
-        } else if (status.warning) {
-            warningEl.textContent = status.warning;
-        } else if (status.edgeWarning) {
-            warningEl.textContent = status.edgeWarning;
-        } else {
-            warningEl.textContent = "";
-        }
-    }
+    if (warningEl) warningEl.textContent = privilegeWarning(status, userLicense);
 }
 
 // ============================================================================
@@ -505,7 +491,7 @@ function updateBandRangeDisplay() {
         tick.className = "vfo-band-range-tick";
         tick.style.left = `${pct(frequencyHz)}%`;
         const status = checkPrivileges(frequencyHz, mode, userLicense);
-        if ((userLicense && !status.userCanTransmit) || !status.modeAllowed) {
+        if (!txPermitted(status, userLicense)) {
             tick.classList.add("out-of-priv");
         }
         overlay.appendChild(tick);
@@ -732,10 +718,9 @@ function setupBandRangeDrag() {
     });
 }
 
-// Update mode and msg button disabled states based on band privileges
+// Update mode and transmit control disabled states from the license rule
 function updateButtonPrivileges() {
     const frequencyHz = AppState.vfoFrequencyHz || DEFAULT_FREQUENCY_HZ;
-    const currentMode = AppState.vfoMode || "USB";
     const userLicense = getUserLicenseClass();
 
     // Check each mode category (3 calls; SSB/AM/FM share PHONE)
@@ -743,16 +728,11 @@ function updateButtonPrivileges() {
     const phoneStatus = checkPrivileges(frequencyHz, "USB", userLicense);
     const dataStatus = checkPrivileges(frequencyHz, "DATA", userLicense);
 
-    // No license configured → enforce band plan only (modeAllowed)
-    // License configured → enforce full privilege check (userCanTransmit)
-    function isPermitted(status) {
-        if (!status.inBand) return false;
-        return userLicense ? status.userCanTransmit : status.modeAllowed;
-    }
-
-    const cwOk = isPermitted(cwStatus);
-    const phoneOk = isPermitted(phoneStatus);
-    const dataOk = isPermitted(dataStatus);
+    // Selecting a mode is receive-side: only a US class restricts it
+    const classSet = !!userLicense && userLicense !== LICENSE_UNLOCKED;
+    const cwOk = !classSet || txPermitted(cwStatus, userLicense);
+    const phoneOk = !classSet || txPermitted(phoneStatus, userLicense);
+    const dataOk = !classSet || txPermitted(dataStatus, userLicense);
 
     // Mode buttons
     const ids = { "btn-cw": cwOk, "btn-ssb": phoneOk, "btn-am": phoneOk, "btn-fm": phoneOk, "btn-data": dataOk };
@@ -761,12 +741,20 @@ function updateButtonPrivileges() {
         if (btn) btn.disabled = !ok;
     }
 
-    // Msg buttons: disabled if current mode is not transmittable
-    const cat = getModeCategory(currentMode);
-    const txOk = cat === "CW" ? cwOk : cat === "DATA" ? dataOk : phoneOk;
-    document.querySelectorAll(".btn-msg").forEach((btn) => {
+    // Everything that keys the radio
+    const txOk = currentTxPermitted();
+    document.querySelectorAll(".btn-msg, .btn-cw-macro, #tune-atu-button").forEach((btn) => {
         btn.disabled = !txOk;
     });
+    updateCwFreeformSendState();
+    syncXmitButtonState();
+}
+
+// Free-form send needs text to send and permission to key
+function updateCwFreeformSendState() {
+    const input = document.getElementById("cw-freeform-input");
+    const send = document.getElementById("cw-freeform-send");
+    if (input && send) send.disabled = !input.value.trim() || !currentTxPermitted();
 }
 
 // ============================================================================
@@ -1081,6 +1069,7 @@ function renderCwMacroButtons() {
         btn.addEventListener("click", () => onCwMacroButtonPress(index));
         container.appendChild(btn);
     });
+    updateButtonPrivileges(); // fresh buttons take the current transmit gate
 }
 
 // Handle CW macro button press: expand template and send
@@ -1230,7 +1219,8 @@ function isSotaReference(ref) {
 }
 
 // Update spot action buttons enabled state based on reference validity
-// SOTAmāt button is always enabled - the app has its own GPS and summit logic
+// SOTAmāt button needs no reference - the app has its own GPS and summit logic
+// SWL disables SOTAmāt and SMS: receive only, nothing to spot
 // SMS buttons require a valid reference (location-based)
 // Ham2K button only tells Ham2K the VFO, so it needs no reference
 function updateSpotButtonStates() {
@@ -1242,12 +1232,13 @@ function updateSpotButtonStates() {
     const smsQrtBtn = document.getElementById("sms-qrt-button");
     const ham2kSpotBtn = document.getElementById("ham2k-spot-button");
 
-    if (sotamatBtn) sotamatBtn.disabled = false; // SOTAmāt app handles location itself
-    if (smsSpotBtn) smsSpotBtn.disabled = !isValid;
-    if (smsQrtBtn) smsQrtBtn.disabled = !isValid;
+    const swl = !getUserLicenseClass();
+    if (sotamatBtn) sotamatBtn.disabled = swl; // SOTAmāt app handles location itself
+    if (smsSpotBtn) smsSpotBtn.disabled = swl || !isValid;
+    if (smsQrtBtn) smsQrtBtn.disabled = swl || !isValid;
     if (ham2kSpotBtn) ham2kSpotBtn.disabled = !AppState.vfoFrequencyHz; // needs a VFO frequency to deep-link
 
-    Log.debug("Spot")(`SOTAmāt/Ham2K enabled, SMS ${isValid ? "enabled" : "disabled"}, ref="${ref}"`);
+    Log.debug("Spot")(`spot buttons: swl=${swl}, SMS reference ${isValid ? "valid" : "invalid"}, ref="${ref}"`);
 }
 
 // Map radio mode to SOTAMAT-compatible mode string
@@ -1470,9 +1461,7 @@ function attachSpotEventListeners() {
     const cwFreeformInput = document.getElementById("cw-freeform-input");
     const cwFreeformSend = document.getElementById("cw-freeform-send");
     if (cwFreeformInput && cwFreeformSend) {
-        cwFreeformInput.addEventListener("input", () => {
-            cwFreeformSend.disabled = !cwFreeformInput.value.trim();
-        });
+        cwFreeformInput.addEventListener("input", updateCwFreeformSendState);
         cwFreeformSend.addEventListener("click", () => {
             const text = cwFreeformInput.value.trim().toUpperCase();
             if (text) {

@@ -48,6 +48,7 @@ function makeSandbox(fetchImpl) {
             } : null),
         },
         AppState: { isXmitActive: false },
+        currentTxPermitted: () => true,
         _state: state,
     };
     vm.createContext(sandbox);

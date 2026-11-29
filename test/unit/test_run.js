@@ -496,7 +496,7 @@ function getVisibleLicenseClasses() {
 }
 
 describe('getVisibleLicenseClasses', () => {
-    it('hides N and A for unlicensed user', () => {
+    it('hides N and A for SWL', () => {
         AppState.licenseClass = null;
         const v = getVisibleLicenseClasses();
         assertEqual(v.join(","), "T,G,E", "default visible badges");

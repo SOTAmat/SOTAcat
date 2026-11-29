@@ -393,21 +393,22 @@ async function ensureCallSignLoaded() {
     return AppState.callSign;
 }
 
-// Load user license class into AppState if not already loaded
-// Returns the license class (or empty string if not set)
+// Load user license class into AppState if not already loaded.
+// A failed read leaves it unloaded (the UI reads that as SWL, receive only)
+// so the next caller tries again.
 async function ensureLicenseClassLoaded() {
     if (AppState.licenseClass !== null) {
         return AppState.licenseClass;
     }
     try {
         const response = await fetch("/api/v1/license");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         AppState.licenseClass = (data.license || "").toUpperCase();
     } catch (error) {
         Log.warn("App")("Failed to load license class:", error);
-        AppState.licenseClass = "";
     }
-    return AppState.licenseClass;
+    return AppState.licenseClass || "";
 }
 
 // ============================================================================
@@ -851,13 +852,13 @@ let xmitToggleSeq = 0;
 // Optimistic: the button flips immediately and reverts if the radio
 // refuses (503 while the keyer or FT8 owns the radio, or the link is
 // down). Only the newest toggle's failure reverts; a stale reply must
-// not clobber a later toggle's state.
+// not clobber a later toggle's state. Resolves once the radio has answered.
 function toggleXmit() {
     const requested = !AppState.isXmitActive;
     const seq = ++xmitToggleSeq;
     AppState.isXmitActive = requested;
     syncXmitButtonState();
-    sendXmitRequest(requested ? 1 : 0).then((ok) => {
+    return sendXmitRequest(requested ? 1 : 0).then((ok) => {
         if (!ok && seq === xmitToggleSeq) {
             AppState.isXmitActive = !requested;
             syncXmitButtonState();
@@ -874,6 +875,7 @@ function syncXmitButtonState() {
         } else {
             xmitButton.classList.remove("active");
         }
+        xmitButton.disabled = !AppState.isXmitActive && !currentTxPermitted(); // stopping is always allowed
     }
 }
 
