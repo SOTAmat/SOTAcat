@@ -355,7 +355,7 @@ class SOTAcatUITests:
         assert sms_qrt.count() > 0, "SMS QRT button should exist"
 
     def test_run_buttons_disabled_without_reference(self):
-        """SMS buttons are disabled when no reference is set; SOTAmat is always enabled"""
+        """SMS buttons are disabled when no reference is set; SOTAmat needs none (license set)"""
         self.page.goto(self.url('/'))
         self.page.wait_for_load_state('networkidle')
         # Clear any existing location-based references (use a known test location)
@@ -1208,7 +1208,356 @@ class SOTAcatUITests:
         self.page.click('[data-tab="settings"]')
         time.sleep(0.5)
         options = self.page.locator('#license-class option')
-        assert options.count() >= 4, "Should have at least 4 options (none, T, G, E)"
+        values = options.evaluate_all('els => els.map(e => e.value)')
+        assert values == ['', 'N', 'T', 'G', 'A', 'E', 'X'], f"option values were {values}"
+        labels = options.all_text_contents()
+        assert labels[0] == 'SWL (receive only)', f"first label was {labels[0]!r}"
+        assert labels[-1] == 'Unlocked (no band-plan checks)', f"last label was {labels[-1]!r}"
+        us_classes = self.page.locator('#license-class optgroup[label="US (FCC)"] option')
+        assert us_classes.count() == 5, "the five US classes should sit under US (FCC)"
+
+    # =========================================================================
+    # License States (SWL / US class / Unlocked)
+    # =========================================================================
+
+    TX_CONTROLS = '.btn-msg, #xmit-button, #tune-atu-button, .btn-cw-macro'
+
+    _device_before = None  # what the device held before a license-state test touched it
+
+    def _remember_device(self):
+        """Record the device's license, VFO and CW macros once per test, for the restore"""
+        if self._device_before is not None:
+            return
+        r = self.page.request
+        lic = r.get(self.url('/api/v1/license'))
+        macros = r.get(self.url('/api/v1/cwMacros'))
+        assert lic.ok and macros.ok, f"device unreadable: license {lic.status}, cwMacros {macros.status}"
+        self._device_before = (lic.json()['license'], macros.json()['macros'], *self._read_radio())
+
+    def _unlocked(self, test):
+        """Run a test that expects enabled transmit or spotting controls with the license Unlocked"""
+        def run():
+            self._remember_device()
+            try:
+                assert self.page.request.post(self.url('/api/v1/license'), data={'license': 'X'}).ok
+                test()
+            finally:
+                self._restore_license_state()
+        return run
+
+    def _put_vfo(self, hz, mode):
+        r = self.page.request
+        assert r.put(self.url(f'/api/v1/frequency?frequency={hz}')).ok
+        assert r.put(self.url(f'/api/v1/mode?mode={mode}')).ok
+
+    def _set_radio(self, license, hz, mode, tab='run'):
+        """Put the device and the page on a license, frequency and mode, on a tab, with one CW macro"""
+        self._remember_device()
+        r = self.page.request
+        assert r.post(self.url('/api/v1/license'), data={'license': license}).ok
+        assert r.post(self.url('/api/v1/cwMacros'),
+                      data={'macros': [{'label': 'CQ', 'template': 'CQ'}]}).ok
+        self._put_vfo(hz, mode)
+        self.page.goto(self.url('/'))
+        self.page.wait_for_load_state('networkidle')
+        self.page.wait_for_function("() => !AppState.tabSwitchInProgress")
+        self.page.click(f'[data-tab="{tab}"]')
+        self.page.wait_for_function(
+            "tab => !AppState.tabSwitchInProgress && AppState.currentTabName === tab", arg=tab)
+        self._push_vfo(hz, mode)
+
+    def _retune(self, hz, mode):
+        """Move the device and the page to a new frequency and mode without reloading"""
+        self._put_vfo(hz, mode)
+        self._push_vfo(hz, mode)
+
+    def _push_vfo(self, hz, mode):
+        """Deliver a VFO change the way the poller does (the page does not poll on localhost)"""
+        self.page.evaluate("""([hz, mode]) => {
+            AppState.vfoFrequencyHz = hz;
+            AppState.vfoMode = mode;
+            notifyVfoSubscribers();
+        }""", [hz, mode])
+        self.page.wait_for_timeout(300)  # the privilege redraw rides an animation frame
+
+    def _restore_license_state(self):
+        """Put back the license, CW macros and VFO the device held before the test"""
+        if self._device_before is None:
+            return
+        license, macros, freq, mode = self._device_before
+        self._device_before = None
+        r = self.page.request
+        assert r.post(self.url('/api/v1/license'), data={'license': license}).ok, "license not restored"
+        assert r.post(self.url('/api/v1/cwMacros'), data={'macros': macros}).ok, "CW macros not restored"
+        self._restore_radio(freq, mode)
+
+    def _disabled(self, selectors):
+        """Disabled state of every element, for a comma-separated list where each selector must match"""
+        states = []
+        for selector in selectors.split(', '):
+            found = self.page.locator(selector).evaluate_all('els => els.map(e => e.disabled)')
+            assert found, f"{selector} should match at least one element"
+            states += found
+        return states
+
+    def _assert_all_disabled(self, selectors):
+        assert all(self._disabled(selectors)), f"{selectors} should all be disabled"
+
+    def _assert_none_disabled(self, selectors):
+        assert not any(self._disabled(selectors)), f"{selectors} should all be enabled"
+
+    def test_swl_run_locks_transmit(self):
+        """SWL: transmit and spotting controls disabled, receive controls enabled"""
+        try:
+            self._set_radio('', 14285000, 'USB')
+            self._assert_all_disabled(self.TX_CONTROLS)
+            self.page.evaluate("() => renderCwMacroButtons()")  # buttons drawn after the gate last ran
+            self._assert_all_disabled('.btn-cw-macro')
+            self._assert_all_disabled('#sotamat-button, #sms-spot-button, #sms-qrt-button')
+            self._assert_none_disabled('.btn-mode, #ham2k-spot-button')
+            warning = self.page.locator('#vfo-warning').text_content()
+            assert warning == 'SWL: receive only', f"warning was {warning!r}"
+        finally:
+            self._restore_license_state()
+
+    def test_swl_freeform_stays_locked(self):
+        """SWL: typing CW text does not enable the Key button"""
+        try:
+            self._set_radio('', 14285000, 'USB')
+            self.page.fill('#cw-freeform-input', 'CQ')
+            assert self.page.locator('#cw-freeform-send').is_disabled(), \
+                "Key should stay disabled in SWL"
+        finally:
+            self._restore_license_state()
+
+    def test_swl_band_plan_warning_wins(self):
+        """SWL: a band-plan warning shows in place of the receive-only text"""
+        try:
+            self._set_radio('', 7002000, 'LSB')
+            warning = self.page.locator('#vfo-warning').text_content()
+            assert warning == 'Phone not allowed here', f"warning was {warning!r}"
+            self._assert_none_disabled('.btn-mode')
+        finally:
+            self._restore_license_state()
+
+    def test_class_run_gates_all_tx(self):
+        """US class: every transmit control follows its privileges; spotting does not"""
+        try:
+            self._set_radio('G', 7002000, 'LSB')
+            self._assert_all_disabled(self.TX_CONTROLS)
+            self._assert_none_disabled('#sotamat-button')
+            self._set_radio('G', 14285000, 'USB')
+            self._assert_none_disabled(self.TX_CONTROLS)
+            warning = self.page.locator('#vfo-warning').text_content()
+            assert warning == '', f"warning was {warning!r}"
+        finally:
+            self._restore_license_state()
+
+    def test_unlocked_run_no_checks(self):
+        """Unlocked: nothing disabled, nothing warns, chart rows stay"""
+        try:
+            for hz in (7002000, 9000000):  # in band wrong mode, then out of band (a frequency a KX2 can tune)
+                self._set_radio('X', hz, 'LSB')
+                self._assert_none_disabled(self.TX_CONTROLS + ', .btn-mode, #sotamat-button')
+                warning = self.page.locator('#vfo-warning').text_content()
+                assert warning == '', f"{hz}: warning was {warning!r}"
+                classes = self.page.locator('#vfo-display').get_attribute('class')
+                assert 'warning-' not in classes, f"{hz}: VFO classes were {classes!r}"
+                assert self.page.locator('.license-badge.user-class').count() == 0, \
+                    f"{hz}: no badge should be marked as the user's"
+                assert self.page.locator('.vfo-band-range-tick.out-of-priv').count() == 0, \
+                    f"{hz}: the tick should not be marked out of privileges"
+            self._set_radio('X', 7002000, 'LSB')
+            rows = self.page.locator(
+                '#vfo-band-range-stack .vfo-band-range-row:not(.vfo-band-range-spots-row)')
+            assert rows.count() >= 3, f"expected the T/G/E rows, got {rows.count()}"
+        finally:
+            self._restore_license_state()
+
+    def test_xmit_can_always_stop(self):
+        """Toggle TX stays usable to end a transmission begun inside privileges"""
+        xmit_api = "**/api/v1/xmit*"
+        self.context.route(xmit_api, lambda route: route.fulfill(status=200, body="OK"))  # never key a real radio
+        try:
+            self._set_radio('G', 14285000, 'USB')
+            xmit = self.page.locator('#xmit-button')
+            xmit.click()
+            assert 'active' in xmit.get_attribute('class'), "Toggle TX should show active"
+            self._retune(7002000, 'LSB')
+            assert not xmit.is_disabled(), "Toggle TX must stay enabled while transmitting"
+            xmit.click()
+            self.page.wait_for_timeout(300)
+            assert 'active' not in xmit.get_attribute('class'), "Toggle TX should have stopped"
+            assert xmit.is_disabled(), "Toggle TX should lock once transmission has ended"
+        finally:
+            self.context.unroute(xmit_api)
+            self._restore_license_state()
+
+    def test_license_fetch_failure_is_receive_only(self):
+        """An unreadable license leaves the UI receive-only, without a script error"""
+        license_api = "**/api/v1/license"
+        self.context.route(license_api, lambda route: route.abort())
+        errors_before = len(self.suite.js_errors)
+        try:
+            self._set_radio('G', 14285000, 'USB')
+            self._assert_all_disabled(self.TX_CONTROLS)
+            assert len(self.suite.js_errors) == errors_before, \
+                f"script errors: {self.suite.js_errors[errors_before:]}"
+        finally:
+            self.context.unroute(license_api)
+            self._restore_license_state()
+
+    def test_swl_chase_mycall_locked(self):
+        """SWL: MyCall is disabled and says why; Log in Ham2K is unaffected"""
+        try:
+            self._set_radio('G', 14285000, 'USB', tab='chase')
+            ham2k_under_class = self.page.locator('#ham2k-chase-button').is_disabled()
+            self._set_radio('', 14285000, 'USB', tab='chase')
+            mycall = self.page.locator('#mycall-button')
+            assert mycall.is_disabled(), "MyCall should be disabled in SWL"
+            title = mycall.get_attribute('title')
+            assert title == 'SWL: receive only', f"title was {title!r}"
+            assert self.page.locator('#ham2k-chase-button').is_disabled() == ham2k_under_class, \
+                "Log in Ham2K should not depend on the license"
+        finally:
+            self._restore_license_state()
+
+    def _cold_load_chase(self, license):
+        """Open Chase first, with a stored license and no VFO report yet"""
+        self._remember_device()
+        assert self.page.request.post(self.url('/api/v1/license'), data={'license': license}).ok
+        self.page.goto(self.url('/'))
+        self.page.wait_for_load_state('networkidle')
+        self.page.wait_for_function("() => !AppState.tabSwitchInProgress")
+        self.page.click('[data-tab="chase"]')
+        self.page.wait_for_function(
+            "() => !AppState.tabSwitchInProgress && AppState.currentTabName === 'chase'")
+        self.page.wait_for_timeout(500)
+        return self.page.locator('#mycall-button')
+
+    def test_class_chase_cold_load(self):
+        """US class: MyCall is not locked as SWL while the license is still loading"""
+        try:
+            mycall = self._cold_load_chase('G')
+            assert not mycall.is_disabled(), "MyCall should be enabled for a licensed user"
+        finally:
+            self._restore_license_state()
+
+    def test_swl_chase_cold_load(self):
+        """SWL with no VFO report yet: MyCall is locked with the receive-only reason"""
+        try:
+            mycall = self._cold_load_chase('')
+            assert mycall.is_disabled(), "MyCall should be disabled in SWL"
+            title = mycall.get_attribute('title')
+            assert title == 'SWL: receive only', f"title was {title!r}"
+        finally:
+            self._restore_license_state()
+
+    def test_unlocked_chase_mycall_enabled(self):
+        """Unlocked: MyCall is enabled where the US plan would refuse the mode"""
+        try:
+            self._set_radio('X', 7002000, 'LSB', tab='chase')
+            mycall = self.page.locator('#mycall-button')
+            assert not mycall.is_disabled(), "MyCall should be enabled when Unlocked"
+            assert mycall.get_attribute('title') == '', "MyCall should carry no warning"
+        finally:
+            self._restore_license_state()
+
+    def test_class_chase_out_of_privileges(self):
+        """US class: MyCall is disabled with the band-plan reason"""
+        try:
+            self._set_radio('G', 7002000, 'LSB', tab='chase')
+            mycall = self.page.locator('#mycall-button')
+            assert mycall.is_disabled(), "MyCall should be disabled outside privileges"
+            title = mycall.get_attribute('title')
+            assert title == 'Phone not allowed here', f"title was {title!r}"
+        finally:
+            self._restore_license_state()
+
+    def test_chase_toggle_tx_can_stop(self):
+        """Chase phone-mode Toggle TX stays usable to end a transmission"""
+        xmit_api = "**/api/v1/xmit*"
+        self.context.route(xmit_api, lambda route: route.fulfill(status=200, body="OK"))  # never key a real radio
+        try:
+            self._set_radio('G', 14285000, 'USB', tab='chase')
+            self.page.evaluate("() => { AppState.callSign = AppState.callSign || 'N0CALL'; }")
+            mycall = self.page.locator('#mycall-button')
+            mycall.click()
+            assert 'active' in mycall.get_attribute('class'), "Toggle TX should show active"
+            self._retune(7002000, 'LSB')
+            assert not mycall.is_disabled(), "Toggle TX must stay enabled while transmitting"
+            mycall.click()
+            self.page.wait_for_timeout(300)
+            assert mycall.is_disabled(), "Toggle TX should lock once transmission has ended"
+        finally:
+            self.context.unroute(xmit_api)
+            self.page.evaluate("() => { AppState.isXmitActive = false; }")
+            self._restore_license_state()
+
+    def test_license_unlocked_round_trip(self):
+        """Unlocked saves from Settings, reaches the device, and reloads selected"""
+        alerts_before = len(self.suite.alerts)
+        try:
+            self._set_radio('G', 14285000, 'USB', tab='settings')
+            self.page.select_option('#license-class', 'X')
+            self.page.click('#save-callsign-button')
+            self.page.wait_for_timeout(500)
+            # The save confirms with an alert; it is expected, so take it off the run's record
+            raised = self.suite.alerts[alerts_before:]
+            del self.suite.alerts[alerts_before:]
+            assert raised == ['Settings saved successfully.'], f"alerts were {raised}"
+            stored = self.page.request.get(self.url('/api/v1/license')).json()
+            assert stored == {'license': 'X'}, f"device holds {stored}"
+            self.page.goto(self.url('/'))
+            self.page.wait_for_load_state('networkidle')
+            self.page.wait_for_function(
+                "() => !AppState.tabSwitchInProgress && AppState.currentTabName === 'settings'")
+            self.page.wait_for_timeout(500)
+            shown = self.page.locator('#license-class').input_value()
+            assert shown == 'X', f"selector shows {shown!r}"
+        finally:
+            self._restore_license_state()
+
+    def test_chase_failed_stop_keeps_control(self):
+        """Chase: when the radio refuses to stop transmitting, Toggle TX stays usable"""
+        xmit_api = "**/api/v1/xmit*"
+
+        def refuse_stop(route, request):
+            route.fulfill(status=503 if 'state=0' in request.url else 200, body="")  # never key a real radio
+        self.context.route(xmit_api, refuse_stop)
+        try:
+            self._set_radio('G', 14285000, 'USB', tab='chase')
+            self.page.evaluate("() => { AppState.callSign = AppState.callSign || 'N0CALL'; }")
+            mycall = self.page.locator('#mycall-button')
+            mycall.click()
+            self._retune(7002000, 'LSB')
+            mycall.click()
+            self.page.wait_for_timeout(500)
+            assert self.page.evaluate("() => AppState.isXmitActive"), "the refused stop should leave TX on"
+            assert not mycall.is_disabled(), "Toggle TX must stay enabled while still transmitting"
+            assert 'active' in mycall.get_attribute('class'), "Toggle TX should still show active"
+        finally:
+            self.context.unroute(xmit_api)
+            self.page.evaluate("() => { AppState.isXmitActive = false; }")
+            self._restore_license_state()
+
+    def test_license_recovers_after_failed_read(self):
+        """A failed license read is retried on the next tab entry, not kept for the session"""
+        license_api = "**/api/v1/license"
+        self.context.route(license_api, lambda route: route.abort())
+        try:
+            self._set_radio('G', 14285000, 'USB')
+            self._assert_all_disabled('#xmit-button')
+            self.context.unroute(license_api)
+            for tab in ('chase', 'run'):
+                self.page.click(f'[data-tab="{tab}"]')
+                self.page.wait_for_function(
+                    "tab => !AppState.tabSwitchInProgress && AppState.currentTabName === tab", arg=tab)
+            self._push_vfo(14285000, 'USB')
+            self._assert_none_disabled('#xmit-button')
+        finally:
+            self.context.unroute(license_api)
+            self._restore_license_state()
 
     # =========================================================================
     # JavaScript Error Check
@@ -1408,9 +1757,9 @@ class SOTAcatUITests:
             self.run_test("Band buttons", self.test_run_band_buttons)
             self.run_test("SMS spot button", self.test_run_sms_spot_button)
             self.run_test("SMS QRT button", self.test_run_sms_qrt_button)
-            self.run_test("Run buttons disabled without ref", self.test_run_buttons_disabled_without_reference)
-            self.run_test("Run buttons enabled with SOTA ref", self.test_run_buttons_enabled_with_sota_reference)
-            self.run_test("Run buttons enabled with POTA ref", self.test_run_buttons_enabled_with_pota_reference)
+            self.run_test("Run buttons disabled without ref", self._unlocked(self.test_run_buttons_disabled_without_reference))
+            self.run_test("Run buttons enabled with SOTA ref", self._unlocked(self.test_run_buttons_enabled_with_sota_reference))
+            self.run_test("Run buttons enabled with POTA ref", self._unlocked(self.test_run_buttons_enabled_with_pota_reference))
             self.run_test("Volume controls", self.test_run_volume_controls)
 
             # Settings page elements
@@ -1483,7 +1832,7 @@ class SOTAcatUITests:
 
             # Interaction tests
             print("\nInteraction Tests:")
-            self.run_test("CW macro button is clickable", self.test_cw_macro_button_is_clickable)
+            self.run_test("CW macro button is clickable", self._unlocked(self.test_cw_macro_button_is_clickable))
             self.run_test("Callsign input accepts text", self.test_callsign_input_accepts_text)
 
             # License privilege tests
@@ -1493,6 +1842,25 @@ class SOTAcatUITests:
             self.run_test("VFO band-range graph exists", self.test_vfo_band_range_exists)
             self.run_test("License class dropdown exists", self.test_license_class_dropdown_exists)
             self.run_test("License class options", self.test_license_class_options)
+
+            # License states
+            print("\nLicense States:")
+            self.run_test("SWL locks transmit on Run", self.test_swl_run_locks_transmit)
+            self.run_test("SWL keeps free-form CW locked", self.test_swl_freeform_stays_locked)
+            self.run_test("SWL shows band-plan warning", self.test_swl_band_plan_warning_wins)
+            self.run_test("US class gates every transmit control", self.test_class_run_gates_all_tx)
+            self.run_test("Unlocked applies no checks on Run", self.test_unlocked_run_no_checks)
+            self.run_test("Toggle TX can always stop", self.test_xmit_can_always_stop)
+            self.run_test("Unreadable license is receive-only", self.test_license_fetch_failure_is_receive_only)
+            self.run_test("License read is retried after a failure", self.test_license_recovers_after_failed_read)
+            self.run_test("SWL locks MyCall on Chase", self.test_swl_chase_mycall_locked)
+            self.run_test("US class cold load on Chase", self.test_class_chase_cold_load)
+            self.run_test("SWL cold load on Chase", self.test_swl_chase_cold_load)
+            self.run_test("Unlocked enables MyCall on Chase", self.test_unlocked_chase_mycall_enabled)
+            self.run_test("US class gates MyCall on Chase", self.test_class_chase_out_of_privileges)
+            self.run_test("Chase Toggle TX can always stop", self.test_chase_toggle_tx_can_stop)
+            self.run_test("Chase keeps Toggle TX after a refused stop", self.test_chase_failed_stop_keeps_control)
+            self.run_test("Unlocked round-trips through Settings", self.test_license_unlocked_round_trip)
 
             # Final JS error check
             print("\nJavaScript Error Check:")
