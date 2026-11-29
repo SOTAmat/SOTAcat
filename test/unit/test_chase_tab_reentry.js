@@ -100,7 +100,7 @@ function loadSandbox(opts = {}) {
         loadFilterBandsSetting() {},
         loadScanDwellTime() {},
         loadUnitsSetting() {},
-        ensureLicenseClassLoaded() {},
+        ensureLicenseClassLoaded() { return Promise.resolve(); },
         subscribeToVfo() {},
         startGlobalVfoPolling() {},
         startRefreshTimer() {},

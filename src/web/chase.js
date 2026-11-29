@@ -500,45 +500,20 @@ function updateMyCallButton() {
     let shouldDisable = false;
     let title = "";
 
-    if (modeCategory === "PHONE") {
-        // Phone mode: acts as Toggle TX; only disable if privileges don't allow
-        if (vfoFreq) {
-            const userLicense = getUserLicenseClass();
-            const status = checkPrivileges(vfoFreq, vfoMode, userLicense);
-            if (!status.inBand) {
-                shouldDisable = true;
-                title = "Out of band";
-            } else if (!status.modeAllowed) {
-                shouldDisable = true;
-                title = "Mode not allowed here";
-            } else if (userLicense && !status.userCanTransmit) {
-                shouldDisable = true;
-                title = "Outside your privileges";
-            }
-        }
-        // If Phone and enabled, show xmit active state if applicable
-        if (!shouldDisable && AppState.isXmitActive) {
-            btn.classList.add("active");
-        }
-    } else if (modeCategory === "DATA") {
+    if (modeCategory === "DATA") {
         // DATA mode: no keyer action available
         shouldDisable = true;
         title = "Not available in DATA mode";
     } else {
-        // CW mode: sends callsign; disable only if no privilege
-        if (vfoFreq) {
+        // Phone: toggles TX. CW: keys the callsign. Both follow the license rule.
+        const xmitActive = modeCategory === "PHONE" && AppState.isXmitActive;
+        if (xmitActive) {
+            btn.classList.add("active"); // stays usable so transmission can be stopped
+        } else if (!currentTxPermitted()) {
             const userLicense = getUserLicenseClass();
-            const status = checkPrivileges(vfoFreq, vfoMode, userLicense);
-            if (!status.inBand) {
-                shouldDisable = true;
-                title = "Out of band";
-            } else if (!status.modeAllowed) {
-                shouldDisable = true;
-                title = "Mode not allowed here";
-            } else if (userLicense && !status.userCanTransmit) {
-                shouldDisable = true;
-                title = "Outside your privileges";
-            }
+            shouldDisable = true;
+            const status = vfoFreq ? checkPrivileges(vfoFreq, vfoMode, userLicense) : {}; // no VFO yet: nothing band-related to report
+            title = privilegeWarning(status, userLicense);
         }
     }
 
@@ -563,8 +538,8 @@ function onMyCallClick() {
     const modeCategory = getModeCategory(AppState.vfoMode);
 
     if (modeCategory === "PHONE") {
-        // Phone mode: toggle TX (same as old behavior)
-        toggleXmit();
+        // Phone mode: toggle TX; redraw again once the radio answers, since a refusal reverts the state
+        toggleXmit().then(updateMyCallButton);
         updateMyCallButton();
         return;
     }
@@ -1212,7 +1187,7 @@ async function onChaseAppearing() {
     loadFilterBandsSetting();
     loadScanDwellTime();
     loadUnitsSetting();
-    ensureLicenseClassLoaded();
+    ensureLicenseClassLoaded().then(() => updateMyCallButton()); // MyCall reads as SWL until this lands
 
     // Subscribe to VFO changes and start polling for row highlighting
     subscribeToVfo(updateTunedRowHighlight);
